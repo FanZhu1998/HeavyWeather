@@ -33,8 +33,11 @@ A 3D brawler about giant robots and giant monsters. Pick one of three machines, 
 - **Three kaiju, three storms.** Agnes is already tearing up downtown, Bertrand claws its way out of the ground, and Cordelia crawls ashore from the bay.
 - **A rocket punch.** The back of the elbow opens into a rocket engine that drives the blow.
 - **A city that breaks.** Buildings, streets and cars come apart, moved by a real physics engine.
+- **Surfaces that hold up close.** Scaled hide, folds, cracked plate and horn on the kaiju; paint, primer and bare steel on the machines, all physically based.
 - **Slow motion** for the big moves and the final blow, and an air strike flown by F-35s.
 - **A cinematic look.** Rain, wet streets that mirror the neon, light shafts, layered explosions and a color grade for each storm.
+
+![Bessemer, a gray giant robot, bent low with the kaiju Cordelia across her back, halfway through an over-the-shoulder throw by the harbor](docs/throw.jpg)
 
 ## Run it yourself
 

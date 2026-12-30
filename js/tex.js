@@ -78,33 +78,40 @@ float H(vec2 u,out float cav,out float rnd){
 void main(){float c,r,c1,r1;float e=1./uP.x*1.3;float h=H(vUv,c,r),hx=H(vUv+vec2(e,0),c1,r1),hy=H(vUv+vec2(0,e),c1,r1);
  vec3 n=normalize(vec3(-(hx-h)*.045/e,-(hy-h)*.045/e,1.));gl_FragColor=vec4(n.xy*.5+.5,clamp(c,0.,1.),r);}`;
 
-// Hide: domed scales in folds, smaller scales between them, pores.
-const SKIN = LIB + `
-float H(vec2 u,out float cav){
- vec2 w=vec2(fbm(u*4.,vec2(4.),4,1.),fbm(u*4.,vec2(4.),4,7.))*.34;
- float m=smoothstep(-.10,.16,fbm(u*3.,vec2(3.),3,21.));                     // where the hide has armoured over
- // scutes: big lapped plates, each with a keel and growth rings
- vec4 a=voro(u*8.+w*1.6,vec2(8.),3.,.85);float ea=smoothstep(.02,.22,a.y-a.x),r=h21(a.zw+2.);float ring=.5+.5*sin(a.x*34.+r*6.);float keel=exp(-pow((a.x)/.16,2.));
- float hs=ea*(.42+.40*(1.-a.x*a.x)+.16*keel+.035*ring)*mix(.7,1.,r);
- // between them: pebbled skin gathered into folds
- vec4 b=voro(u*24.+w*7.,vec2(24.),5.,.9),c=voro(u*66.+w*9.,vec2(66.),6.,.9);float eb=smoothstep(.0,.3,b.y-b.x),ec=smoothstep(0.,.4,c.y-c.x);
- float fold=ridg(u*vec2(4.,9.)+w*1.6,vec2(4.,9.),4,9.),deep=smoothstep(.40,.80,fold),vein=smoothstep(.62,.9,ridg(u*6.+w*2.,vec2(6.),3,15.));
- float hp=.26+eb*(.13+.17*(1.-b.x*b.x))+ec*.06-deep*.36+vein*.10;
- float h=mix(hp,hs+eb*.05+ec*.03,m);h-=.12*smoothstep(.45,.0,abs(m-.5));
- cav=clamp(mix(mix(.62,1.,eb)*mix(.8,1.,ec)*(1.-.6*deep),mix(.16,1.,ea)*mix(.86,1.,ring)*mix(.9,1.,ec),m)*(1.-.35*smoothstep(.45,.0,abs(m-.5))),0.,1.);return h;}
-void main(){float c,c1;float e=1./uP.x*1.3;float h=H(vUv,c),hx=H(vUv+vec2(e,0),c1),hy=H(vUv+vec2(0,e),c1);
- vec3 n=normalize(vec3(-(hx-h)*.036/e,-(hy-h)*.036/e,1.));gl_FragColor=vec4(n.xy*.5+.5,c,clamp(h,0.,1.));}`;
-
-// Reef growth: barnacle craters and coral ribs for shells and horns.
-const REEF = LIB + `
-float cr(vec4 v,float s){float R=.5*s,d=v.x/R;float rim=exp(-pow((d-.72)/.2,2.));float body=(1.-smoothstep(.65,1.15,d))*.55;float hole=1.-smoothstep(.3,.62,d);return body+rim*.6-hole*.55;}
-float H(vec2 u,out float cav){vec2 w=vec2(fbm(u*5.,vec2(5.),3,2.),fbm(u*5.,vec2(5.),3,4.))*.2;
- vec4 a=voro(u*7.+w*2.,vec2(7.),1.,.8),b=voro(u*19.+w*3.,vec2(19.),2.,.9),c=voro(u*46.,vec2(46.),3.,.9);
- float ka=step(.45,h21(a.zw+8.)),kb=step(.35,h21(b.zw+3.));float rd=ridg(u*8.+w*4.,vec2(8.),4,6.);
- float h=rd*.35;h=max(h,cr(a,1.05)*ka*.95);h=max(h,cr(b,.95)*kb*.5+.12);h+=smoothstep(.0,.4,c.y-c.x)*.08;
- float hole=max((1.-smoothstep(.12,.33,a.x))*ka,(1.-smoothstep(.1,.32,b.x))*kb*.8);cav=clamp(.55+h*.55-hole*.75,0.05,1.);return h;}
-void main(){float c,c1;float e=1./uP.x*1.3;float h=H(vUv,c),hx=H(vUv+vec2(e,0),c1),hy=H(vUv+vec2(0,e),c1);
- vec3 n=normalize(vec3(-(hx-h)*.05/e,-(hy-h)*.05/e,1.));gl_FragColor=vec4(n.xy*.5+.5,c,clamp(h,0.,1.));}`;
+// What covers a kaiju, seen from close by, on a tile twenty paces wide: 0 scaled skin, 1 plate and old bone, 2 horn, 3 wet flesh.
+// RG which way it faces, B how open it lies (dark in seams, cracks and pits), A how smooth.
+const HIDE = LIB + `
+const float T=20.;
+vec4 vor(vec2 p,float n,float s,float j){return voro(p*n/T,vec2(n),s,j);}
+vec2 wp(vec2 u,float f,float a,float s){return vec2(fbm(u*f,vec2(f),3,s),fbm(u*f,vec2(f),3,s+31.))*a;}
+float crack(vec2 q,float n,float s,float w){vec2 i=q*n/T;vec4 v=voro(i,vec2(n),s,.95);return smoothstep(w,0.,(v.y-v.x)*T/n);}
+float H(vec2 u,float L,out float cav,out float gl){
+ vec2 p=u*T;float h=0.;cav=1.;gl=.5;
+ if(L<.5){ // scales the size of a hand, grains between them, creases where it folds
+  vec2 q=p+wp(u,6.,.9,3.)+wp(u,26.,.12,5.);float m=smoothstep(-.12,.10,fbm(u*5.,vec2(5.),3,11.));
+  vec4 a=vor(q,30.,3.,.80),b=vor(q,74.,5.,.85),c=vor(p,190.,7.,.9);float r=h21(a.zw+2.),ea=smoothstep(.03,.30,a.y-a.x),eb=smoothstep(.02,.34,b.y-b.x),ec=smoothstep(.0,.4,c.y-c.x);
+  float big=ea*(.105+.055*(1.-a.x*a.x*1.6)+.030*exp(-a.x*a.x*26.))*mix(.75,1.15,r)+ea*eb*.010,small=eb*(.050+.036*(1.-b.x*b.x*1.5));
+  float cr=crack(q+wp(u,11.,1.1,9.),11.,13.,.15)*smoothstep(-.25,.2,fbm(u*4.,vec2(4.),2,17.)),fo=smoothstep(.50,.86,ridg(vec2(u.x*5.,u.y*11.)+wp(u,5.,.25,19.),vec2(5.,11.),3,23.));
+  h=mix(small,big,m)+ec*.007-cr*.075-fo*.060;cav=mix(mix(.42,1.,eb),mix(.30,1.,ea)*mix(.88,1.,eb),m)*(1.-.55*cr)*(1.-.40*fo)*mix(.93,1.,ec);gl=mix(.42+.30*eb*(1.-b.x),.40+.42*ea*(1.-.6*a.x),m)-.25*cr;}
+ else if(L<1.5){ // laid down in sheets, flaking at the edges, cracked and pitted
+  vec2 q=p+wp(u,5.,1.6,3.)+wp(u,22.,.25,5.);float t=fbm(u*vec2(5.,7.)+wp(u,8.,.10,7.),vec2(5.,7.),4,9.)*5.5+4.,f=fract(t),st=smoothstep(0.,.16,f)*smoothstep(1.,.90,f)*0.+floor(t)+smoothstep(0.,.14,f);
+  float edge=smoothstep(.22,.0,f)*smoothstep(-.02,.02,f),k1=crack(q,8.,13.,.085)*smoothstep(-.15,.25,fbm(u*6.,vec2(6.),2,17.)),k2=crack(q+wp(u,30.,.2,2.),23.,29.,.05)*smoothstep(0.,.35,fbm(u*7.,vec2(7.),2,37.));
+  vec4 v=vor(p+wp(u,30.,.15,41.),34.,43.,1.);float pr=.05+.24*pow(h21(v.zw+5.),3.),pt=smoothstep(pr,pr*.45,v.x)*step(.45,h21(v.zw+9.));float g=fbm(u*58.,vec2(58.),3,47.);
+  h=st*.046+g*.020-k1*.14-k2*.07-pt*.075;cav=(1.-.72*k1)*(1.-.5*k2)*(1.-.55*pt)*mix(1.,.72,edge)*(.90+.22*g);gl=.36+.22*g-.18*edge-.2*pt;}
+ else if(L<2.5){ // horn: drawn out in fibres, split along them, stepped across them where it stopped growing
+  vec2 w=wp(u,5.,.8,3.);float fi=fbm(vec2(u.x*46.+w.x*1.2,u.y*5.),vec2(46.,5.),4,7.),fb=fbm(vec2(u.x*120.+w.x*3.,u.y*9.),vec2(120.,9.),2,9.),t=u.y*13.+w.y*.55+fbm(u*vec2(9.,4.),vec2(9.,4.),2,15.)*.5,f=fract(t),st=smoothstep(0.,.10,f)*(1.-.75*f);
+  float sp=smoothstep(.055,0.,abs(fbm(vec2(u.x*17.+w.x*.7,u.y*2.),vec2(17.,2.),3,21.)))*smoothstep(-.05,.3,fbm(u*vec2(7.,5.),vec2(7.,5.),2,27.)),ch=smoothstep(.16,.34,fbm(u*13.,vec2(13.),4,33.));
+  h=fi*.060+fb*.016+st*.030-sp*.080-ch*.045;cav=(.88+.30*fi)*(1.-.62*sp)*(1.-.30*ch)*mix(.80,1.,smoothstep(0.,.13,f))*(.94+.16*fb);gl=.60+.25*fi-.30*ch-.25*sp;}
+ else{ // gum, tongue, throat: soft swellings, fine buds, vessels standing out
+  vec2 q=p+wp(u,6.,1.2,3.);float a=ridg(u*vec2(7.,5.)+wp(u,6.,.22,5.),vec2(7.,5.),3,7.);vec4 b=vor(q,62.,9.,.9);float v=smoothstep(.07,.0,abs(fbm(u*7.+wp(u,9.,.3,11.),vec2(7.),4,13.)))+.6*smoothstep(.06,0.,abs(fbm(u*15.+wp(u,9.,.3,17.),vec2(15.),3,19.)));
+  h=a*.17+smoothstep(0.,.4,b.y-b.x)*.022+v*.030;cav=.62+.42*a;gl=.85-.25*v;}
+ cav=clamp(cav,0.,1.);gl=clamp(gl,0.,1.);return h;}
+void main(){float c,g,h=clamp((H(vUv,uP.y,c,g)+.5)/1.5,0.,.9999)*255.;gl_FragColor=vec4(floor(h)/255.,fract(h),c,g);}`;
+// second step: heights to slopes. Asking four neighbours costs next to nothing, working all five out would cost five times as much
+const SLOPE = `
+precision highp float; precision highp int; uniform vec4 uP; uniform sampler2D tH;
+float h(ivec2 q,int n){vec4 t=texelFetch(tH,(q+n)%n,0);return (floor(t.r*255.+.5)+t.g)/255.*1.5;}
+void main(){int n=int(uP.x);ivec2 q=ivec2(gl_FragCoord.xy);vec2 s=vec2(h(q-ivec2(1,0),n)-h(q+ivec2(1,0),n),h(q-ivec2(0,1),n)-h(q+ivec2(0,1),n))*uP.x/(2.*uP.z);s/=sqrt(1.+dot(s,s));vec4 t=texelFetch(tH,q,0);gl_FragColor=vec4(s*.5+.5,t.b,t.a);}`;
 
 // Tileable cloud noise: R broad, G broad (other seed), B billows, A fine.
 const CLOUD = LIB + `
@@ -229,13 +236,13 @@ export class Textures {
     this.r.setRenderTarget(rt); this.r.render(this.scene, this.cam); this.r.setRenderTarget(null); m.dispose();
     return rt.texture;
   }
-  bakeArray(frag, size, layers, z = 0) {
+  bakeArray(frag, size, layers, z = 0, slope = 0) { // slope: how many paces the tile is wide, when the first step only gives heights
     const rt = new THREE.WebGLArrayRenderTarget(size, size, layers);
     Object.assign(rt.texture, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, anisotropy: this.aniso, type: THREE.UnsignedByteType, format: THREE.RGBAFormat });
     rt.depthBuffer = false;
-    const m = this.mat(frag); this.quad.material = m;
-    for (let i = 0; i < layers; i++) { m.uniforms.uP.value.set(size, i, z, 0); this.r.setRenderTarget(rt, i); this.r.render(this.scene, this.cam); }
-    this.r.setRenderTarget(null); m.dispose();
+    const m = this.mat(frag), h = slope && new THREE.WebGLRenderTarget(size, size, { depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.UnsignedByteType, format: THREE.RGBAFormat }), k = slope && this.mat(SLOPE); if (k) { k.uniforms.tH = { value: h.texture }; k.uniforms.uP.value.set(size, 0, slope, 0); }
+    for (let i = 0; i < layers; i++) { m.uniforms.uP.value.set(size, i, z, 0); this.quad.material = m; if (h) { this.r.setRenderTarget(h); this.r.render(this.scene, this.cam); this.quad.material = k; } this.r.setRenderTarget(rt, i); this.r.render(this.scene, this.cam); }
+    this.r.setRenderTarget(null); m.dispose(); if (h) { h.dispose(); k.dispose(); }
     return rt.texture;
   }
   *all() { // a generator so the loading bar can move between textures
@@ -244,8 +251,7 @@ export class Textures {
     yield ['wear', this.wear = this.bake(WEAR, Math.max(s, 1024))];
     yield ['grunge', this.grunge = this.bake(GRUNGE, s)];
     yield ['mech', this.mech = this.bake(MECH, s)];
-    yield ['skin', this.skin = this.bake(SKIN, s)];
-    yield ['reef', this.reef = this.bake(REEF, s)];
+    yield ['hide', this.hide = this.bakeArray(HIDE, s, 4, 0, 20)];
     yield ['cloud', this.cloud = this.bake(CLOUD, 512)];
     yield ['water', this.water = this.bake(WATER, 512)];
     yield ['rings', this.rings = this.bake(RINGS, 512)];

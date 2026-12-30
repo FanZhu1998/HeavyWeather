@@ -10,7 +10,7 @@ export const G = {
   uSunDir: { value: V3(0, .12, 1).normalize() }, uSunCol: { value: new THREE.Color(1, .6, .3) },
   uFogCol: { value: new THREE.Color(.2, .25, .28) }, uFogSun: { value: new THREE.Color(.9, .5, .25) }, uFog: { value: new THREE.Vector4(.004, .02, .0006, 5) },
   uAmb: { value: new THREE.Color(.3, .35, .4) },
-  uKick: { value: new THREE.Color(0, 0, 0) }, tArmour: { value: null }, tWear: { value: null }, tGrunge: { value: null }, tMech: { value: null }, tSkin: { value: null }, tReef: { value: null }, tCloud: { value: null }, tDrips: { value: null }, tFacade: { value: null }, tWater: { value: null }, tRings: { value: null }, tPuff: { value: null }, tAsph: { value: null }, tGround: { value: null }, tWall: { value: null }, tWallC: { value: null },
+  uKick: { value: new THREE.Color(0, 0, 0) }, tArmour: { value: null }, tWear: { value: null }, tGrunge: { value: null }, tMech: { value: null }, tHide: { value: null }, tCloud: { value: null }, tDrips: { value: null }, tFacade: { value: null }, tWater: { value: null }, tRings: { value: null }, tPuff: { value: null }, tAsph: { value: null }, tGround: { value: null }, tWall: { value: null }, tWallC: { value: null },
   uGlowC: { value: new THREE.Color(0, 0, 0) }, uPix: { value: .0014 },
   uFocus: { value: V3() }, uCut: { value: 0 }, uLow: { value: 0 },
   // ground shocks (x, z, moment, strength), blocks without power (x, z, moment, radius), air blasts (x, y, z, moment) and their size
@@ -84,8 +84,20 @@ export function patch(mat, o) {
 }
 // a coarse stand-in that always throws the shadow, but is only painted when it is asked for
 export function shade(o) { const g = o.geometry; o.castShadow = true; o.visible = true; o.userData.show = false; o.onBeforeShadow = () => { g.drawRange.count = Infinity; }; o.onBeforeRender = () => { g.drawRange.count = o.userData.show ? Infinity : 0; }; return o; }
+// The far wall of a body, drawn last and only where nothing nearer was: should a joint gape or the camera come too close, there is darkness inside and never the city behind.
+export function inside(o, geo, bind, gone, decl) {
+  const m = new THREE.MeshBasicMaterial({ side: THREE.BackSide }); m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, G, { uGone: gone });
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + decl[0] + 'varying vec3 vWPos;varying float vDep;').replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed-=normal*.3;').replace('#include <project_vertex>', `if(uGone[int(${decl[1]}+.5)]>.5)transformed=vec3(0.,-900.,0.);\n#include <project_vertex>\nvWPos=(modelMatrix*vec4(transformed,1.)).xyz;vDep=-mvPosition.z;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWPos;varying float vDep;\n' + ATM).replace('#include <opaque_fragment>', 'gl_FragColor=vec4(clamp(fogIt(uAmb*.012,vWPos),vec3(0.),vec3(80.)),vDep);').replace('#include <fog_fragment>', '');
+  }; m.customProgramCacheKey = () => 'inside' + decl[1];
+  const x = new THREE.SkinnedMesh(geo, m); x.bind(...bind); x.frustumCulled = false; x.boundingSphere = o.boundingSphere; x.renderOrder = 5; return x;
+}
 // tangent frame from screen derivatives, for textures placed by projection instead of unwrapped UVs
 export const TBN = `mat3 cot(vec3 N,vec3 p,vec2 uv){vec3 a=dFdx(p),b=dFdy(p);vec2 c=dFdx(uv),d=dFdy(uv);vec3 q=cross(b,N),r=cross(N,a);vec3 T=q*c.x+r*d.x,B=q*c.y+r*d.y;float m=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-20));return mat3(T*m,B*m,N);}`;
+
+// where the relief is finer than the picture can show, its glint is spread out instead of flickering
+export const SOFTEN = `{vec3 a_=dFdx(normal),b_=dFdy(normal);float r2_=roughnessFactor*roughnessFactor;roughnessFactor=sqrt(sqrt(min(1.,r2_*r2_+min(.5*(dot(a_,a_)+dot(b_,b_)),.16))));}`;
 
 const QV = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
 

@@ -1,6 +1,6 @@
 // Painted steel, markings and glow: the materials the machines are finished in.
 import * as THREE from 'three';
-import { G, patch, TBN } from './gfx.js';
+import { G, patch, TBN, SOFTEN } from './gfx.js';
 import { V3 } from './util.js';
 
 export const KEEP_A = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor };
@@ -17,17 +17,18 @@ export function hullUniforms(o = {}, mats = []) {
 // Kinds: 0 painted plate, 1 cast frame, 2 machined metal, 3 light, 4 windows, 5 hazard paint, 6 rubber, 7 tread plate, 8 composite shell, 9 carbon, 10 hex mesh.
 // Two pictures of her own lie over all of it. tHW: R how far to the edge of the paint (over a half is bare), G burnt, B run-off (over a half rust, under it oil).
 // tHD: RG which way the beaten plate faces, B how much light and clean rain gets in.
-export function hullMaterial(u) {
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .5, metalness: 0 });
+export function hullMaterial(u) { // both sides are drawn: where one looks behind a plate or into a joint there is dark steel, not the city behind her
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .5, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.BackSide });
   patch(m, {
     key: 'hull', uniforms: u,
     vpars: `attribute vec4 aA,aB;attribute vec2 aU;varying vec2 vU,vWu;varying vec4 vT,vS,vA;varying vec3 vRest,vON;uniform vec4 uMA[28],uMB[28];uniform float uJet;${GONE_V}`,
     vbegin: 'int mi_=int(aB.x+.5);vT=uMA[mi_];vS=uMB[mi_];if(abs(aB.y-9.)<.5)vS.w*=uJet;vA=aA;vWu=aU;vRest=position;vON=normal;vU=(aB.z<.5?position.zy:aB.z<1.5?position.xz:position.xy)+floor(aA.w*255.+.5)*vec2(.71,.43);',
     vskinned: 'if(uGone[int(aB.y+.5)]>.5)transformed=vec3(0.,-900.,0.);',
-    fpars: `${TBN}varying vec2 vU,vWu;varying vec4 vT,vS,vA;varying vec3 vRest,vON;uniform sampler2D tArmour,tWear,tGrunge,tMech,tDrips,tHW,tHD;uniform vec4 uHit[8],uHot;uniform float uHeat[8],uPower,uCharge,uSoot;uniform vec3 uLampC,uPrimer,uChargeC,uKick;vec2 xN;vec3 xD;float xHaze,xBump;
+    fpars: `${TBN}varying vec2 vU,vWu;varying vec4 vT,vS,vA;varying vec3 vRest,vON;uniform sampler2D tArmour,tWear,tGrunge,tMech,tDrips,tHW,tHD;uniform vec4 uHit[8],uHot;uniform float uHeat[8],uPower,uCharge,uSoot;uniform vec3 uLampC,uPrimer,uChargeC,uKick;vec2 xN;vec3 xD;float xHaze,xBump,xCoat,xCoatR;
     vec3 bump(vec3 p,vec3 n,float h){vec3 a=dFdx(p),b=dFdy(p),r1=cross(b,n),r2=cross(n,a);float d=dot(a,r1);vec3 g=sign(d)*(dFdx(h)*r1+dFdy(h)*r2);return normalize(abs(d)*n-g);}`,
     fmap: `
-    float kind=floor(vT.a+.5);xN=vec2(0.);xD=vec3(0.,0.,1.);xBump=0.;vec3 base=vT.rgb*vT.rgb;float mt=vS.x,rg=vS.y,wear=vS.z,ao=vA.x,cv=vA.y,edge=vA.z,rnd=vA.w;xAO=mix(.1,1.,ao);float upF=vON.y,side=1.-abs(vON.y);
+    if(!gl_FrontFacing){gl_FragColor=vec4(clamp(fogIt(uAmb*(.010+.03*vA.x)*(.5+vT.rgb*vT.rgb),vWPos),vec3(0.),vec3(80.)),vDep);return;}
+    float kind=floor(vT.a+.5);xN=vec2(0.);xD=vec3(0.,0.,1.);xBump=0.;xCoat=0.;xCoatR=.2;vec3 base=vT.rgb*vT.rgb;float mt=vS.x,rg=vS.y,wear=vS.z,ao=vA.x,cv=vA.y,edge=vA.z,rnd=vA.w;xAO=mix(.1,1.,ao);float upF=vON.y,side=1.-abs(vON.y);
     if(uLow>.5&&(kind<2.5||kind>3.5)){diffuseColor.rgb=base*mix(.45,1.,xAO)*(kind<.5||kind>4.5?.66:1.);xMetal=mt;xRough=mix(rg,.3,uWet*.5);}
     else{
      // what the years did to this very spot
@@ -41,21 +42,21 @@ export function hullMaterial(u) {
      else if(kind>6.5&&kind<7.5){vec2 t=vU*1.35,i=floor(t),q=fract(t)-.5;q=mod(i.x+i.y,2.)<.5?vec2(q.x+q.y,q.x-q.y):vec2(q.x-q.y,q.x+q.y);float d=1.-smoothstep(.34,.5,length(q*vec2(1.,3.2)));xBump+=d*.05;base*=.8+.7*d;rg-=d*.12;}
      if(haz){float z=fract((vU.x+vU.y)/2.2);base=mix(vec3(.016,.016,.018),base,smoothstep(.48,.5,z)*(1.-smoothstep(.98,1.,z)));}
      // bare steel: dull and brown-black where it has been bare for years, bright where something lately dragged across it
-     float fresh=smoothstep(.30,.78,w1.a*.42+g1.r*.46+edge*.22+w2.g*.25);vec3 steel=mix(vec3(.17,.163,.155),vec3(.53,.515,.495),fresh)*(.84+.32*w2.a);float bare=0.;
+     float fresh=smoothstep(.30,.78,w1.a*.42+g1.r*.46+edge*.22+w2.g*.25);vec3 steel=mix(vec3(.105,.101,.097),vec3(.40,.39,.375),fresh)*(.80+.40*w2.a);float bare=0.;
      if(coat){
       // the coat itself: no two plates left the paint shop the same, what faces the sky has bleached, and the shine has gone wherever anything rubbed
-      base*=mix(.80,1.04,rnd)*mix(.92,1.06,tone)*mix(.66,1.04,smoothstep(.15,.75,g1.b))*(.90+.16*g1.g);float gy=dot(base,vec3(.3,.5,.2));base=mix(base,vec3(gy)*vec3(1.08,1.05,.99),.08+.10*g1.b+.20*max(upF,0.));rg+=(g1.b-.5)*.26+(w2.a-.5)*.12+.10;
+      base*=mix(.80,1.04,rnd)*mix(.92,1.06,tone)*mix(.66,1.04,smoothstep(.15,.75,g1.b))*(.90+.16*g1.g);float gy=dot(base,vec3(.3,.5,.2));base=mix(base,vec3(gy)*vec3(1.08,1.05,.99),.08+.10*g1.b+.20*max(upF,0.));rg+=(g1.b-.5)*.26+(w2.a-.5)*.12+.10;base/=1.+.52*max(gy-.12,0.);
       float scuff=smoothstep(.30,.95,w1.g*.9+rub*.42+(g1.r-.5)*.5)*near;base=mix(base,base*1.28+.018,scuff*.45);rg+=scuff*.20;
       // it lets go in flakes: a rim of primer, then steel. The picture says where; the grain of the paint says exactly how
-      float f=s+((w1.r-.5)*1.25+(w2.r-.5)*.55)*mix(.50,.24,smoothstep(-.1,.7,s)),aa=fwidth(f)*.7+.012,chip=smoothstep(-aa,aa,f),prim=smoothstep(-.13-aa,-.13+aa,f+(g1.r-.5)*.24);bare=chip;
-      base=mix(base,uPrimer*uPrimer*(.75+.9*w2.a),prim*(1.-chip));rg=mix(rg,.78,prim*(1.-chip));base=mix(base,steel,chip);mt=mix(mt,.96,chip);rg=mix(rg,.50+.26*w2.a-.12*fresh+.10*(g1.b-.5),chip);xBump-=(prim*.005+chip*.007)*near;xN*=1.-.75*chip;cav=mix(cav,1.,chip*.6);}
+      float f=s+((w1.r-.5)*1.25+(w2.r-.5)*.55)*mix(.50,.24,smoothstep(-.1,.7,s)),aa=fwidth(f)*.7+.012,chip=smoothstep(-aa,aa,f),prim=smoothstep(-.09-aa,-.09+aa,f+(g1.r-.5)*.20);bare=chip;
+      base=mix(base,uPrimer*uPrimer*(.75+.9*w2.a),prim*(1.-chip));rg=mix(rg,.78,prim*(1.-chip));base=mix(base,steel,chip);mt=mix(mt,.96,chip);rg=mix(rg,.44+.26*w2.a-.15*fresh+.10*(g1.b-.5),chip);xBump-=(prim*.005+chip*.007)*near;xN*=1.-.75*chip;cav=mix(cav,1.,chip*.6);xCoat=(1.-prim)*(1.-.62*scuff)*(.55+.45*smoothstep(.75,.30,g1.b));xCoatR=.15+.22*g1.b+.20*scuff;}
      else if(kind<2.5||(kind>6.5&&kind<7.5)){ // frame, joints, machined parts: tarnished, rubbed bright where they work
-      bare=smoothstep(-.30,.25,s+(w1.r-.5)*.62);base*=.70+.46*w1.a;base=mix(base,steel*(.92+.25*(w2.g-.4)),bare*.72);mt=max(mt,.9*bare);rg+=(w1.a-.5)*.22+(w2.a-.5)*.14+.08-.10*bare;if(kind>1.5&&kind<2.5)rg+=.03*sin(vU.y*46.+w1.a*3.);float gz=smoothstep(.52,.74,g1.b*.6+w1.r*.42)*(1.-bare);base*=1.-.5*gz;rg=mix(rg,.62,gz*.7);}
+      bare=smoothstep(-.30,.25,s+(w1.r-.5)*.62);base*=.92+.58*w1.a;base=mix(base,steel*(1.15+.3*(w2.g-.4)),bare*.72);mt=max(mt,.9*bare);rg+=(w1.a-.5)*.22+(w2.a-.5)*.14+.08-.10*bare;if(kind>1.5&&kind<2.5)rg+=.03*sin(vU.y*46.+w1.a*3.);float gz=smoothstep(.52,.74,g1.b*.6+w1.r*.42)*(1.-bare);base*=1.-.5*gz;rg=mix(rg,.62,gz*.7);}
      // carbon: a twill that turns its light from one thread to the next, scuffed grey where it has been hit
-     else if(kind>8.5&&kind<9.5){vec2 t=vU*vec2(2.6),i=floor(t),q=fract(t)-.5;float z=mod(i.x+i.y,4.)<2.?1.:0.;float fine=smoothstep(260.,40.,far);xN=mix(vec2(0.,-q.y),vec2(-q.x,0.),z)*.55*fine;base*=mix(1.,.72+.56*z,fine)*(.7+.5*w1.a);rg+=(z-.5)*.12*fine+(w2.a-.5)*.1+.06;cav=mix(1.,1.-.5*smoothstep(.40,.5,max(abs(q.x),abs(q.y))),fine);float sc=smoothstep(.22,.66,rub+(w1.g-.5)*.5+(g1.r-.5)*.3);base=mix(base,vec3(.040,.038,.034)*(.6+.8*w2.a),.18+.20*g1.b+.42*sc);rg+=.05+.18*sc;xN*=1.-.5*sc;float fr=smoothstep(-.06,.22,s+(w1.r-.5)*.8+(w2.r-.5)*.3);base=mix(base,vec3(.082,.079,.074)*(.45+w2.a),fr);rg=mix(rg,.84,fr);xN*=1.-fr;xBump-=fr*.007*near;}
+     else if(kind>8.5&&kind<9.5){vec2 t=vU*vec2(2.6),i=floor(t),q=fract(t)-.5;float z=mod(i.x+i.y,4.)<2.?1.:0.;float fine=smoothstep(260.,40.,far);xN=mix(vec2(0.,-q.y),vec2(-q.x,0.),z)*.55*fine;base*=mix(1.,.72+.56*z,fine)*(1.05+.75*w1.a);rg+=(z-.5)*.12*fine+(w2.a-.5)*.1+.06;cav=mix(1.,1.-.5*smoothstep(.40,.5,max(abs(q.x),abs(q.y))),fine);float sc=smoothstep(.22,.66,rub+(w1.g-.5)*.5+(g1.r-.5)*.3);base=mix(base,vec3(.040,.038,.034)*(.6+.8*w2.a),.18+.20*g1.b+.42*sc);rg+=.05+.18*sc;xN*=1.-.5*sc;float fr=smoothstep(-.06,.22,s+(w1.r-.5)*.8+(w2.r-.5)*.3);base=mix(base,vec3(.082,.079,.074)*(.45+w2.a),fr);rg=mix(rg,.84,fr);xN*=1.-fr;xBump-=fr*.007*near;xCoat=.85*(1.-fr)*(1.-.6*sc);xCoatR=.16+.3*sc;}
      else if(kind>9.5){vec2 r=vec2(1.,1.732),t=vU*1.15,a=mod(t,r)-r*.5,b=mod(t-r*.5,r)-r*.5,g=dot(a,a)<dot(b,b)?a:b;g=abs(g);float d=max(dot(g,vec2(.5,.866)),g.x),o=1.-smoothstep(.36,.42,d);base=mix(base*2.2,base*.12,o);rg=mix(rg,.8,o);cav=1.-.8*o;xEmis+=uChargeC*(.05+uCharge*.9)*o*(.4+.6*w2.a)*uPower;}
      else if(kind>5.5&&kind<6.5){ // rubber: greyed by the weather, scuffed pale on every fold, and where it is torn the steel braid shows
-      base=mix(base,vec3(.0215,.0195,.0168),.35+.5*g1.b)*(.66+.62*w1.a);float sc=smoothstep(.26,.74,rub+(w1.g-.5)*.55+(w2.r-.5)*.3);base=mix(base,vec3(.060,.056,.050)*(.6+.75*w2.a),sc*.62);rg+=(w1.a-.5)*.2+.08+.10*sc;xBump+=(w2.r-.5)*.016*near;
+      base=mix(base,vec3(.030,.0275,.024),.35+.5*g1.b)*(.80+.72*w1.a);float sc=smoothstep(.26,.74,rub+(w1.g-.5)*.55+(w2.r-.5)*.3);base=mix(base,vec3(.060,.056,.050)*(.6+.75*w2.a),sc*.62);rg+=(w1.a-.5)*.2+.08+.10*sc;xBump+=(w2.r-.5)*.016*near;
       float tf=s+(w1.r-.5)*.55+(w2.r-.5)*.25,torn=smoothstep(-.03,.05,tf),lip=smoothstep(-.34,-.03,tf)*(1.-torn);base=mix(base,vec3(.070,.064,.056),lip*.5);xBump+=lip*.05*near;
       if(torn>.001){vec2 b=vec2(vU.x+vU.y,vU.x-vU.y)*1.7,c=fract(b)-.5;float o=mod(floor(b.x)+floor(b.y),2.),h=o<.5?1.-4.*c.x*c.x:1.-4.*c.y*c.y;h=mix(.6,h,smoothstep(300.,60.,far));xBump+=torn*(h*.05-.06)*near;base=mix(base,steel*(.10+.80*h*h),torn);mt=mix(mt,.92,torn*smoothstep(.1,.5,h));rg=mix(rg,.46,torn);bare=torn*.8;}}
      // rust sits thick where the steel is bare and stains whatever it runs down over
@@ -65,7 +66,7 @@ export function hullMaterial(u) {
      // oil out of the joints
      base*=1.-.70*oil;base=mix(base,vec3(.014,.011,.008),oil*.45);rg=mix(rg,.13,oil*.8);
      // dirt settles wherever nothing scours it out
-     float dirt=clamp((1.-smoothstep(.12,.86,open_))*(.55+.75*g1.b)+(1.-cav)*.62,0.,1.);base=mix(base,vec3(.020,.0175,.0145),dirt*.84);rg=mix(rg,.82,dirt*.6);mt*=1.-dirt*.6;
+     float dirt=clamp((1.-smoothstep(.12,.86,open_))*(.55+.75*g1.b)+(1.-cav)*.62,0.,1.);base=mix(base,vec3(.020,.0175,.0145),dirt*.84);rg=mix(rg,.82,dirt*.6);mt*=1.-dirt*.6;xCoat*=(1.-dirt)*(1.-.8*burn);
      float dust=smoothstep(.55,1.,upF)*smoothstep(.35,.75,g1.b+.2*w1.a)*(1.-bare*.5);base=mix(base,vec3(.115,.102,.084),dust*.26);
      float soot=uSoot*smoothstep(.4,.75,g1.b*.8+g1.g*.35)*smoothstep(20.,70.,vRest.y);base*=1.-.6*soot;
      float tide=smoothstep(12.,2.5,vRest.y+(g1.r-.5)*9.);base=mix(base,vec3(.040,.036,.026)*(.55+g1.b),tide*.72);rg=mix(rg,.7,tide*.5);mt*=1.-tide*.6;
@@ -78,13 +79,13 @@ export function hullMaterial(u) {
      if(uHot.w>0.){float d=length(vRest-uHot.xyz)/14.;xEmis+=vec3(2.4,.5,.07)*uHot.w*smoothstep(1.,.1,d)*(.35+cv*.5)*(.5+w1.a);}
      // rain: a dark film, pools on what lies flat, droplets and runs on what stands
      float w=uWet*(1.-tide*.3)*smoothstep(.05,.5,open_);base*=mix(1.,.68,w*(1.-mt*.6));float pool=smoothstep(.38,.66,g1.b+upF*.24);rg=mix(rg,mix(rg*mix(.56,.80,bare),mix(.09,.30,bare),pool*.8),w*.84);
-     vec4 d1=texture2D(tDrips,vU/4.4+vec2(0.,uTime*.07)),d2=texture2D(tDrips,vU/2.7+vec2(.37,uTime*.045));vec2 dn=((d1.rg-.5)*d1.b+(d2.rg-.5)*d2.b)*.32*w*(.3+side*.7);xN=xN*(1.-.2*w)+dn*near*(1.-.65*bare);rg=mix(rg,.06,clamp(d1.b+d2.b,0.,1.)*w*mix(.7,.22,bare));
+     if(uWet>.02){vec4 d1=texture2D(tDrips,vU/4.4+vec2(0.,uTime*.07)),d2=texture2D(tDrips,vU/2.7+vec2(.37,uTime*.045));vec2 dn=((d1.rg-.5)*d1.b+(d2.rg-.5)*d2.b)*.32*w*(.3+side*.7);xN=xN*(1.-.2*w)+dn*near*(1.-.65*bare);rg=mix(rg,.06,clamp(d1.b+d2.b,0.,1.)*w*mix(.7,.22,bare));}
      if(kind>3.5&&kind<4.5){vec2 c=floor(vU/vec2(1.1,3.));float on=step(.25,h12(c+3.));base=vec3(.012,.016,.02);rg=.08;mt=0.;xN*=.3;xEmis+=vec3(1.,.6,.28)*(.25+.9*on*h12(c))*(.6+.4*smoothstep(0.,.5,fract(vU.y/3.)))*uPower*1.3;}
-     rg=max(rg,smoothstep(60.,420.,far)*.4);diffuseColor.rgb=base;xMetal=mt;xRough=rg;
+     rg=mix(rg,xCoatR,xCoat*.66);rg=max(rg,smoothstep(60.,420.,far)*.4);diffuseColor.rgb=base;xMetal=mt;xRough=rg;
      // winding up: power runs through the frame and leaks out between the plates
      if(uCharge>.01){float pu=.10+.90*pow(.5+.5*sin(vRest.y*.21+vRest.x*.05-uTime*9.+g1.b*4.),4.);float se=coat?smoothstep(.34,.12,cv)*.5+(1.-cav)*.10*g1.g:kind<2.5?smoothstep(.55,.12,cv)*w1.a*.30:0.;xEmis+=uChargeC*uCharge*pu*se*1.7*smoothstep(6.,38.,vRest.y);}
         }}`,
-    fnormal: 'if(uLow<.5){if(xD.z<.9999)normal=normalize(cot(normal,-vViewPosition,vWu)*xD);if(dot(xN,xN)>1e-5)normal=normalize(cot(normal,-vViewPosition,vU)*vec3(xN,1.));normal=bump(-vViewPosition,normal,xBump);}',
+    fnormal: 'if(uLow<.5){if(xD.z<.9999)normal=normalize(cot(normal,-vViewPosition,vWu)*xD);if(dot(xN,xN)>1e-5)normal=normalize(cot(normal,-vViewPosition,vU)*vec3(xN,1.));normal=bump(-vViewPosition,normal,xBump);}' + SOFTEN,
     // a soft light over the viewer's shoulder, for the machines alone: the player mostly sees their backs
     flight: '{IncidentLight kl;kl.direction=normalize(geometryViewDir+vec3(-.45,.8,0.));kl.color=uKick*mix(.25,1.,xAO);kl.visible=true;RE_Direct(kl,geometryPosition,normal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);}xHaze=pow(1.-saturate(dot(nonPerturbedNormal,geometryViewDir)),2.6)*smoothstep(-.5,.85,inverseTransformDirection(nonPerturbedNormal,viewMatrix).y)*uWet;',
     fogAdd: '+(uAmb*1.5+uFlashCol*uFlash*.7+uSunCol*.05)*xHaze*.26'
